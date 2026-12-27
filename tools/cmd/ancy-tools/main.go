@@ -8,6 +8,7 @@ import (
 	"ancy/tools/internal/files"
 	"ancy/tools/internal/protocol"
 	"ancy/tools/internal/search"
+	"ancy/tools/internal/shell"
 )
 
 const version = "0.1.0"
@@ -17,6 +18,7 @@ var tools = map[string]protocol.Tool{
 	"write":  files.Write,
 	"edit":   files.Edit,
 	"search": search.Search,
+	"shell":  shell.Run,
 }
 
 func main() {

@@ -7,6 +7,8 @@ import subprocess
 from pathlib import Path
 
 PROTOCOL = 1
+SHELL_TIMEOUT_MS = 120_000  # these two match the shell tool
+SHELL_MAX_TIMEOUT_MS = 600_000
 
 
 class ToolError(Exception):
@@ -31,6 +33,12 @@ def find_binary() -> str:
 
 def call_tool(tool: str, args: dict, root: str | Path, timeout: float = 30.0) -> dict:
     """Run one tool and return its result, or raise ToolError."""
+    if tool == "shell":
+        # The tool enforces its own limit, so wait longer and let it report.
+        limit_ms = args.get("timeout_ms")
+        if not isinstance(limit_ms, int):
+            limit_ms = SHELL_TIMEOUT_MS  # the tool treats null as not given
+        timeout = max(timeout, min(limit_ms, SHELL_MAX_TIMEOUT_MS) / 1000 + 10)
     request = {
         "protocol": PROTOCOL,
         "tool": tool,
