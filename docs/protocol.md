@@ -1,0 +1,69 @@
+# Tool protocol, version 1
+
+How the Python agent talks to the Go tools.
+
+## Invocation
+
+One process per call: `ancy-tools call`. Python writes one JSON request to stdin and closes it. The tool writes one JSON response to stdout. stderr is for diagnostics only.
+
+## Request
+
+```json
+{"protocol": 1, "tool": "read", "root": "/home/me/project", "args": {"path": "main.py"}}
+```
+
+All four fields are required. `root` is an absolute path. Unknown fields, unknown tools and other protocol versions are errors.
+
+## Response
+
+Success:
+
+```json
+{"protocol": 1, "ok": true, "result": {"content": "print(1)\n", "hash": "sha256:...", "truncated": false}}
+```
+
+Failure:
+
+```json
+{"protocol": 1, "ok": false, "error": {"code": "multiple_matches", "message": "old_text occurs 3 times; include more surrounding lines", "details": {"count": 3}}}
+```
+
+A response has `result` or `error`, never both. `details` is optional. Code branches on `code`; `message` is written so the model can correct its call.
+
+## Exit status
+
+The exit status is 0 whenever a valid response was written, including `"ok": false`. A nonzero status, or empty or invalid output, means the tool crashed. Python reports that as `tool_crashed`, and uses the same code when the tool cannot be started or does not answer in time.
+
+## Error codes
+
+- `bad_request`: malformed request or arguments
+- `unknown_tool`: no such tool
+- `unsupported_protocol`: version not understood
+- `outside_project`: path resolves outside `root`
+- `not_found`: file or folder does not exist
+- `not_text`: file is not valid UTF-8
+- `no_match`: `old_text` not found
+- `multiple_matches`: `old_text` is not unique
+- `stale_file`: file changed since it was read
+- `already_exists`: file exists and no `expected_hash` was sent
+- `io_error`: any other filesystem or process failure
+- `internal`: a bug in the tool
+
+## Rules
+
+- **Trusted fields:** Python sets `root` and `expected_hash`. The model never sees or sets them.
+- **Stale files:** `read` returns a hash of the whole file, even for a line range. Python remembers it and sends it as `expected_hash` with `edit` or an overwriting `write`. Python refuses to edit a file it has not read.
+- **New files:** `write` without `expected_hash` only creates; it never overwrites.
+- **Text only:** `read` and `edit` reject files that are not valid UTF-8, so content is never silently altered.
+- **Truncation:** results that can be capped carry `"truncated": true` or `false`.
+- **Approval:** handled by Python before the call. The tools know nothing about it.
+
+## Tools (sketch, finalized in Stage 1)
+
+- `read`: `path`, `start_line`, `end_line` -> `content`, `hash`, `truncated`
+- `write`: `path`, `content`, `expected_hash` -> `hash`
+- `edit`: `path`, `old_text`, `new_text`, `expected_hash` -> `hash`
+- `search`: `pattern`, `path`, `mode` (`names` or `content`) -> `matches`, `truncated`
+- `shell`: `command`, `timeout_ms` -> `exit_code`, `stdout`, `stderr`, `timed_out`, `truncated`
+
+For `shell`, a failing command or a timeout is a normal result, not a protocol error. Output that is not valid UTF-8 has the bad bytes replaced.

@@ -1,0 +1,43 @@
+import os
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from ancy.bridge import ToolError, call_tool
+
+
+class BridgeTest(unittest.TestCase):
+    def assert_code(self, code, *args, **kwargs):
+        with self.assertRaises(ToolError) as caught:
+            call_tool(*args, **kwargs)
+        self.assertEqual(caught.exception.code, code)
+
+    def fake_binary(self, script):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "fake"
+        path.write_text(f"#!/bin/sh\n{script}\n")
+        path.chmod(path.stat().st_mode | stat.S_IXUSR)
+        return mock.patch.dict(os.environ, {"ANCY_TOOLS": str(path)})
+
+    def test_result(self):
+        self.assertEqual(call_tool("ping", {"message": "héllo"}, "."), {"message": "héllo"})
+
+    def test_tool_errors(self):
+        self.assert_code("unknown_tool", "missing", {}, ".")
+        self.assert_code("bad_request", "ping", {"nope": 1}, ".")
+
+    def test_missing_binary(self):
+        with mock.patch.dict(os.environ, {"ANCY_TOOLS": "/nonexistent/ancy-tools"}):
+            self.assert_code("tool_crashed", "ping", {}, ".")
+
+    def test_broken_binary(self):
+        for script in ("exit 3", "echo not-json", "echo '{}'", "exec sleep 5"):
+            with self.subTest(script), self.fake_binary(script):
+                self.assert_code("tool_crashed", "ping", {}, ".", timeout=0.5)
+
+
+if __name__ == "__main__":
+    unittest.main()
