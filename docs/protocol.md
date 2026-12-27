@@ -53,7 +53,7 @@ The exit status is 0 whenever a valid response was written, including `"ok": fal
 ## Rules
 
 - **Trusted fields:** Python sets `root` and `expected_hash`. The model never sees or sets them.
-- **Stale files:** `read` returns a hash of the whole file, even for a line range. Python remembers it and sends it as `expected_hash` with `edit` or an overwriting `write`. Python refuses to edit a file it has not read.
+- **Stale files:** `read` returns a hash of the whole file, even for a line range. Python remembers it and sends it as `expected_hash` with `edit` or an overwriting `write`. Python refuses to edit a file it has not read, or to overwrite one it has not read in full, with its own code `not_read`.
 - **New files:** `write` without `expected_hash` only creates; it never overwrites.
 - **Text only:** `read` and `edit` reject files that are not valid UTF-8, so content is never silently altered.
 - **Truncation:** results that can be capped carry `"truncated": true` or `false`.
@@ -62,8 +62,10 @@ The exit status is 0 whenever a valid response was written, including `"ok": fal
 ## Tools (sketch, finalized in Stage 1)
 
 - `read` (final): `path`, optional `start_line` and `end_line` (1-based, inclusive) -> `content`, `hash`, `start_line`, `end_line`, `total_lines`, `truncated`. Content is capped at 100 KiB, at a line boundary unless one line alone is longer. `end_line` is the last line returned, so a truncated read continues at `end_line + 1`. The rest of a single line over 100 KiB cannot be read with this tool. Absolute symlinks are refused.
-- `write`: `path`, `content`, `expected_hash` -> `hash`
-- `edit`: `path`, `old_text`, `new_text`, `expected_hash` -> `hash`
+- `write` (final): `path`, `content`, optional `expected_hash` -> `hash`. Creates missing parent folders.
+- `edit` (final): `path`, `old_text`, `new_text`, `expected_hash` -> `hash`. All are required; `new_text` may be empty. In a file that uses CRLF throughout, `\n` in `old_text` and `new_text` is treated as CRLF. In a file with mixed endings, that happens only if `old_text` does not match as sent.
+
+Both refuse to change a symlink, write through a temporary file, keep existing permissions, and apply the same text and size limits as `read`.
 - `search`: `pattern`, `path`, `mode` (`names` or `content`) -> `matches`, `truncated`
 - `shell`: `command`, `timeout_ms` -> `exit_code`, `stdout`, `stderr`, `timed_out`, `truncated`
 

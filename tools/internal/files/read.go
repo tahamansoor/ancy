@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"strings"
 	"unicode/utf8"
 
@@ -24,6 +25,39 @@ type readResult struct {
 	EndLine    int    `json:"end_line"` // last line included, 0 if none
 	TotalLines int    `json:"total_lines"`
 	Truncated  bool   `json:"truncated"`
+}
+
+// load returns the content and permissions of a text file inside root.
+func load(root, path string) ([]byte, fs.FileMode, error) {
+	f, err := open(root, path)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, 0, protocol.Errorf("io_error", "%v", err)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
+	if err != nil {
+		return nil, 0, protocol.Errorf("io_error", "reading %s: %v", path, err)
+	}
+	return data, info.Mode().Perm(), checkText(path, data)
+}
+
+// checkText applies the limits every file that ancy reads or writes must meet.
+func checkText(path string, data []byte) error {
+	if len(data) > maxFileBytes {
+		return protocol.Errorf("too_large", "%s is larger than %d bytes", path, maxFileBytes)
+	}
+	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
+		return protocol.Errorf("not_text", "%s is not a UTF-8 text file", path)
+	}
+	return nil
+}
+
+func hashOf(data []byte) string {
+	return fmt.Sprintf("sha256:%x", sha256.Sum256(data))
 }
 
 // Read returns a file, or a range of its lines, with a hash of the whole file.
@@ -47,20 +81,9 @@ func Read(root string, args json.RawMessage) (any, error) {
 		return nil, protocol.Errorf("bad_request", "need 1 <= start_line <= end_line")
 	}
 
-	f, err := open(root, *a.Path)
+	data, _, err := load(root, *a.Path)
 	if err != nil {
 		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
-	if err != nil {
-		return nil, protocol.Errorf("io_error", "reading %s: %v", *a.Path, err)
-	}
-	if len(data) > maxFileBytes {
-		return nil, protocol.Errorf("too_large", "%s is larger than %d bytes", *a.Path, maxFileBytes)
-	}
-	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return nil, protocol.Errorf("not_text", "%s is not a UTF-8 text file", *a.Path)
 	}
 
 	lines := strings.SplitAfter(string(data), "\n")
@@ -77,7 +100,7 @@ func Read(root string, args json.RawMessage) (any, error) {
 	}
 
 	res := readResult{
-		Hash:       fmt.Sprintf("sha256:%x", sha256.Sum256(data)),
+		Hash:       hashOf(data),
 		StartLine:  start,
 		TotalLines: total,
 	}

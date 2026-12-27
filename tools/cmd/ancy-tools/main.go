@@ -12,7 +12,9 @@ import (
 const version = "0.1.0"
 
 var tools = map[string]protocol.Tool{
-	"read": files.Read,
+	"read":  files.Read,
+	"write": files.Write,
+	"edit":  files.Edit,
 }
 
 func main() {
