@@ -66,7 +66,7 @@ The exit status is 0 whenever a valid response was written, including `"ok": fal
 - `edit` (final): `path`, `old_text`, `new_text`, `expected_hash` -> `hash`. All are required; `new_text` may be empty. In a file that uses CRLF throughout, `\n` in `old_text` and `new_text` is treated as CRLF. In a file with mixed endings, that happens only if `old_text` does not match as sent.
 
 Both refuse to change a symlink, write through a temporary file, keep existing permissions, and apply the same text and size limits as `read`.
-- `search`: `pattern`, `path`, `mode` (`names` or `content`) -> `matches`, `truncated`
+- `search` (final): `pattern` (RE2 regular expression), optional `path` (file or folder) and `mode` (`content`, the default, or `names`) -> `matches` (`path`, plus `line` and `text` for content), `truncated`, `skipped`. At most 200 matches, sorted by path; long lines are shortened around the match. `.gitignore` is applied with or without a git repository, so `git` must be installed. Nested repositories are searched. Symlinks and submodule contents are not, and a `path` that is ignored or goes through a symlinked folder matches nothing; binary and oversized files are counted in `skipped`.
 - `shell`: `command`, `timeout_ms` -> `exit_code`, `stdout`, `stderr`, `timed_out`, `truncated`
 
 For `shell`, a failing command or a timeout is a normal result, not a protocol error. Output that is not valid UTF-8 has the bad bytes replaced.
