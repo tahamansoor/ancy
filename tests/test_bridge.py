@@ -23,20 +23,22 @@ class BridgeTest(unittest.TestCase):
         return mock.patch.dict(os.environ, {"ANCY_TOOLS": str(path)})
 
     def test_result(self):
-        self.assertEqual(call_tool("ping", {"message": "héllo"}, "."), {"message": "héllo"})
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "a.txt").write_text("héllo\n", encoding="utf-8")
+            self.assertEqual(call_tool("read", {"path": "a.txt"}, root)["content"], "héllo\n")
 
     def test_tool_errors(self):
         self.assert_code("unknown_tool", "missing", {}, ".")
-        self.assert_code("bad_request", "ping", {"nope": 1}, ".")
+        self.assert_code("bad_request", "read", {"nope": 1}, ".")
 
     def test_missing_binary(self):
         with mock.patch.dict(os.environ, {"ANCY_TOOLS": "/nonexistent/ancy-tools"}):
-            self.assert_code("tool_crashed", "ping", {}, ".")
+            self.assert_code("tool_crashed", "read", {}, ".")
 
     def test_broken_binary(self):
         for script in ("exit 3", "echo not-json", "echo '{}'", "exec sleep 5"):
             with self.subTest(script), self.fake_binary(script):
-                self.assert_code("tool_crashed", "ping", {}, ".", timeout=0.5)
+                self.assert_code("tool_crashed", "read", {}, ".", timeout=0.5)
 
 
 if __name__ == "__main__":

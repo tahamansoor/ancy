@@ -41,7 +41,8 @@ The exit status is 0 whenever a valid response was written, including `"ok": fal
 - `unsupported_protocol`: version not understood
 - `outside_project`: path resolves outside `root`
 - `not_found`: file or folder does not exist
-- `not_text`: file is not valid UTF-8
+- `not_text`: file is not valid UTF-8, or contains NUL bytes
+- `too_large`: file is over 10 MiB
 - `no_match`: `old_text` not found
 - `multiple_matches`: `old_text` is not unique
 - `stale_file`: file changed since it was read
@@ -60,7 +61,7 @@ The exit status is 0 whenever a valid response was written, including `"ok": fal
 
 ## Tools (sketch, finalized in Stage 1)
 
-- `read`: `path`, `start_line`, `end_line` -> `content`, `hash`, `truncated`
+- `read` (final): `path`, optional `start_line` and `end_line` (1-based, inclusive) -> `content`, `hash`, `start_line`, `end_line`, `total_lines`, `truncated`. Content is capped at 100 KiB, at a line boundary unless one line alone is longer. `end_line` is the last line returned, so a truncated read continues at `end_line + 1`. The rest of a single line over 100 KiB cannot be read with this tool. Absolute symlinks are refused.
 - `write`: `path`, `content`, `expected_hash` -> `hash`
 - `edit`: `path`, `old_text`, `new_text`, `expected_hash` -> `hash`
 - `search`: `pattern`, `path`, `mode` (`names` or `content`) -> `matches`, `truncated`

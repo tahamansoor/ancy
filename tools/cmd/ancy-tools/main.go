@@ -2,28 +2,17 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 
+	"ancy/tools/internal/files"
 	"ancy/tools/internal/protocol"
 )
 
 const version = "0.1.0"
 
 var tools = map[string]protocol.Tool{
-	"ping": ping,
-}
-
-// ping is a dummy tool that proves the bridge works.
-func ping(_ string, args json.RawMessage) (any, error) {
-	var a struct {
-		Message string `json:"message"`
-	}
-	if err := protocol.DecodeArgs(args, &a); err != nil {
-		return nil, err
-	}
-	return map[string]string{"message": a.Message}, nil
+	"read": files.Read,
 }
 
 func main() {
