@@ -10,6 +10,7 @@ from ancy.llm import Claude, LLMError, Reply, ToolCall
 from ancy.memory import Memory, plain_note
 from ancy.project import ProjectError, open_project, project_root
 from ancy.tools import Approval, Toolbox
+from ancy.ui import Plain
 
 NOTES = {
     "refusal": "The model declined to answer.",
@@ -27,26 +28,25 @@ def gemini(**options):
 PROVIDERS = {"claude": Claude, "gemini": gemini}
 
 
-_mid_line = False  # whether the last thing printed left the cursor inside a line
+screen = Plain()  # main swaps in the full interface when there is a terminal
+
+HELP = """Ask a question or describe a change. Ancy asks before changing files or running commands.
+Enter sends, Alt+Enter adds a line, Up recalls earlier input.
+Ctrl-C stops a reply. /exit or Ctrl-D quits."""
 
 
 def show(text: str) -> None:
-    global _mid_line
-    # Drop control characters so a reply cannot send commands to the terminal.
-    text = "".join(c for c in text if c.isprintable() or c in "\n\t")
-    if text:
-        _mid_line = not text.endswith("\n")
-        print(text, end="", flush=True)
+    screen.text(text)
 
 
-def show_line(text: str) -> None:
-    show(("\n" if _mid_line else "") + text + "\n")
+def show_line(text: str, style: str = "") -> None:
+    screen.line(text, style)
 
 
 def show_tool(call: ToolCall) -> None:
     args = call.args if isinstance(call.args, dict) else {}
     details = " ".join(f"{k}={v!r}" for k, v in args.items())
-    show_line(f"  · {call.name} {details}"[:200])
+    show_line(f"  · {call.name} {details}"[:200], "dim")
 
 
 def visible(text: str) -> str:
@@ -56,20 +56,26 @@ def visible(text: str) -> str:
 
 def approve(request: Approval) -> bool:
     """Ask the user. Only a typed yes allows it; Ctrl-C also stops the reply."""
-    # The margin keeps the text from passing itself off as ancy's own prompt.
-    show_line(visible(request.title).replace("\n", "\\n"))
-    for line in visible(request.body).split("\n"):
-        show_line("  | " + line)
-    if not sys.stdin.isatty():
-        show_line("[Refused: approval needs a terminal.]")
-        return False
-    termios.tcflush(sys.stdin, termios.TCIFLUSH)  # ignore keys typed before the question
+    screen.pause()
     try:
-        answer = input("Allow? [y/N] ")
-    except EOFError:
-        print()
-        return False
-    return answer.strip().lower() in ("y", "yes")
+        # The margin keeps the text from passing itself off as ancy's own prompt.
+        show_line(visible(request.title).replace("\n", "\\n"))
+        body = visible(request.body)
+        for line in body.split("\n"):
+            style = {"+": "add", "-": "remove", "@": "hunk"}.get(line[:1], "") if request.diff else ""
+            show_line("  | " + line, style)
+        if not sys.stdin.isatty():
+            show_line("[Refused: approval needs a terminal.]")
+            return False
+        termios.tcflush(sys.stdin, termios.TCIFLUSH)  # ignore keys typed before the question
+        try:
+            answer = input("Allow? [y/N] ")
+        except EOFError:
+            print()
+            return False
+        return answer.strip().lower() in ("y", "yes")
+    finally:
+        screen.resume()
 
 
 def answered(reply: Reply) -> bool:
@@ -89,7 +95,8 @@ def save_notes(chat: Chat, memory: Memory, request: str, finished: bool) -> None
         if finished:
             show_line("[Saving notes, Ctrl-C to skip]")
             try:
-                added = memory.note(chat.provider, request, chat.activity, chat.answer)
+                with screen.working():
+                    added = memory.note(chat.provider, request, chat.activity, chat.answer)
             except LLMError as e:
                 show_line(f"[No summary: {e}]")
             except KeyboardInterrupt:
@@ -97,7 +104,7 @@ def save_notes(chat: Chat, memory: Memory, request: str, finished: bool) -> None
         if added is None:
             added = memory.add(plain_note(request, chat.activity))
         for line in added:
-            show_line(f"  note {line}")
+            show_line(f"  note {line}", "dim")
     except (OSError, UnicodeError) as e:
         show_line(f"[Notes not saved: {e}]")
     except KeyboardInterrupt:
@@ -105,31 +112,36 @@ def save_notes(chat: Chat, memory: Memory, request: str, finished: bool) -> None
 
 
 def repl(chat: Chat, memory: Memory | None = None) -> None:
-    print(f"ancy ({chat.provider.model}) - it asks before changing files or running commands. /exit or Ctrl-D quits, Ctrl-C stops a reply.")
+    print(f"ancy ({chat.provider.model}) - /help for help, /exit to quit.")
     while True:
         try:
-            line = input("\n> ").strip()
+            line = screen.read().strip()
         except (EOFError, KeyboardInterrupt):
             print()
             return
         if line == "/exit":
             return
+        if line == "/help":
+            print(HELP)
+            continue
         if not line:
             continue
         finished = False
         try:
-            reply = chat.ask(line, show, show_tool, lambda note: show_line(f"[{note}]"))
-            print()
+            with screen.working():
+                reply = chat.ask(line, show, show_tool, lambda note: show_line(f"[{note}]"))
+            if screen.mid_line:
+                show("\n")
             note = NOTES.get(reply.stop_reason)
             if not note and not answered(reply):
                 note = "The model gave no answer. Try again."
             if note:
-                print(f"[{note}]")
+                show_line(f"[{note}]")
             finished = not note  # cut off, refused or out of steps is not done
         except KeyboardInterrupt:
-            print("\n[Stopped.]")
+            show_line("\n[Stopped.]")
         except LLMError as e:
-            print(f"\n[{e}]")
+            show_line(f"\n[{e}]")
         if memory:
             save_notes(chat, memory, line, finished)
 
@@ -170,4 +182,9 @@ def main() -> None:
         chat = Chat(provider, Toolbox(root, approve), context=context)
     except Exception as e:  # e.g. no Gemini key, or a broken sign-in profile
         raise SystemExit(f"ancy: cannot set up {args.provider}: {e}") from None
+    if sys.stdin.isatty() and sys.stdout.isatty() and os.environ.get("TERM") != "dumb":
+        from ancy.fancy import Fancy  # loaded only for a real terminal
+
+        global screen
+        screen = Fancy()
     repl(chat, memory)

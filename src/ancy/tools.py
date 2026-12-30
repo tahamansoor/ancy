@@ -91,6 +91,7 @@ class Approval:
 
     title: str
     body: str
+    diff: bool = False  # whether body may be coloured as a diff
 
 
 def check_args(definition: dict, args: object) -> dict:
@@ -215,7 +216,7 @@ class Toolbox:
         if current is None:
             if seen is not None:
                 raise ToolError("stale_file", f"{path} was deleted; read it again")
-            return Approval(f"Create {path}?", diff("", args["content"]))
+            return Approval(f"Create {path}?", diff("", args["content"]), diff=True)
         if seen is None:
             raise ToolError("already_exists", f"{path} exists; read it before overwriting")
         if current["hash"] != seen[0]:
@@ -229,7 +230,7 @@ class Toolbox:
                     "WARNING: the file is too long to show in full. Lines past what is "
                     "compared here will also be replaced.\n" + body
                 )
-            return Approval(f"Overwrite {path}?", body)
+            return Approval(f"Overwrite {path}?", body, diff=True)
 
         before, old, new = current["content"], args["old_text"], args["new_text"]
         if not current["truncated"]:
@@ -239,5 +240,5 @@ class Toolbox:
             if before.count(old) > 1:
                 raise ToolError("multiple_matches", f"old_text occurs more than once in {path}")
         if not current["truncated"] and before.count(old) == 1:
-            return Approval(f"Edit {path}?", diff(before, before.replace(old, new)))
-        return Approval(f"Edit {path}?", diff(old, new))  # the tool decides if it matches
+            return Approval(f"Edit {path}?", diff(before, before.replace(old, new)), diff=True)
+        return Approval(f"Edit {path}?", diff(old, new), diff=True)  # the tool decides if it matches
