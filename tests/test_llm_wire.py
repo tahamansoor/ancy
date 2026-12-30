@@ -7,7 +7,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import anthropic
 
-from ancy.llm import Claude, LLMError
+from ancy.llm import Claude, LLMError, ToolCall, ToolResult
+from ancy.tools import DEFINITIONS
 
 MESSAGE = {"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-6",
            "content": [], "stop_reason": None, "stop_sequence": None,
@@ -24,12 +25,14 @@ EVENTS = [
 
 
 class WireTest(unittest.TestCase):
-    def ask(self, events, drop=False):
+    def ask(self, events, drop=False, tools=(), messages=({"role": "user", "content": "x"},)):
+        self.requests = requests = []
+
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
             def do_POST(self):
-                self.rfile.read(int(self.headers["content-length"]))
+                requests.append(json.loads(self.rfile.read(int(self.headers["content-length"]))))
                 body = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events).encode()
                 self.send_response(200)
                 self.send_header("content-type", "text/event-stream")
@@ -50,11 +53,36 @@ class WireTest(unittest.TestCase):
             api_key="dummy", base_url=f"http://127.0.0.1:{server.server_port}", max_retries=0
         )
         self.heard = []
-        return Claude(client).reply("s", [{"role": "user", "content": "x"}], self.heard.append)
+        return Claude(client).reply("s", list(messages), list(tools), self.heard.append)
 
     def test_stream(self):
         reply = self.ask(EVENTS)
         self.assertEqual((self.heard, reply.stop_reason, reply.content[0].text), (["hello"], "end_turn", "hello"))
+
+    def test_tool_call_and_result(self):
+        block = {"type": "tool_use", "id": "t1", "name": "read", "input": {}}
+        events = [
+            EVENTS[0],
+            {"type": "content_block_start", "index": 0, "content_block": block},
+            {"type": "content_block_delta", "index": 0,
+             "delta": {"type": "input_json_delta", "partial_json": '{"path": "a.txt"}'}},
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": "tool_use", "stop_sequence": None},
+             "usage": {"output_tokens": 2}},
+            {"type": "message_stop"},
+        ]
+        reply = self.ask(events, tools=DEFINITIONS)
+        self.assertEqual(reply.tool_calls, [ToolCall("t1", "read", {"path": "a.txt"})])
+        self.assertEqual([t["name"] for t in self.requests[0]["tools"]], ["read", "search"])
+
+        self.ask(EVENTS, tools=DEFINITIONS, messages=[
+            {"role": "user", "content": "x"},
+            {"role": "assistant", "content": reply.content},
+            {"role": "tool", "content": [ToolResult("t1", "read", "data")]},
+        ])
+        sent = self.requests[0]["messages"]
+        self.assertEqual(sent[1]["content"][0]["id"], "t1")
+        self.assertEqual(sent[2]["content"][0]["tool_use_id"], "t1")
 
     def test_dropped_connection(self):
         with self.assertRaises(LLMError):

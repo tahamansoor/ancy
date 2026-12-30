@@ -9,6 +9,7 @@ import anthropic
 from ancy.chat import Chat
 from ancy.cli import repl, show
 from ancy.llm import Claude, LLMError, Reply
+from ancy.tools import Toolbox
 
 
 class FakeProvider:
@@ -18,8 +19,8 @@ class FakeProvider:
         self.outcomes = list(outcomes)
         self.sent = []
 
-    def reply(self, system, messages, on_text):
-        self.sent.append(messages)
+    def reply(self, system, messages, tools, on_text):
+        self.sent.append(list(messages))
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, BaseException):
             raise outcome
@@ -28,20 +29,21 @@ class FakeProvider:
 
 
 def ok(text="a"):
-    return Reply([text], "end_turn")
+    return Reply([SimpleNamespace(text=text)], "end_turn")
 
 
 class ChatTest(unittest.TestCase):
     def test_history_grows_and_earlier_turns_are_unchanged(self):
         provider = FakeProvider(ok("a"), ok("b"))
-        chat = Chat(provider)
+        chat = Chat(provider, Toolbox("."))
         chat.ask("one", lambda _: None)
         chat.ask("two", lambda _: None)
         self.assertEqual(provider.sent[1][:2], chat.messages[:2])
-        self.assertEqual([m["content"] for m in chat.messages], ["one", ["a"], "two", ["b"]])
+        kept = [m["content"] if m["role"] == "user" else m["content"][0].text for m in chat.messages]
+        self.assertEqual(kept, ["one", "a", "two", "b"])
 
     def test_failed_turns_are_not_kept(self):
-        chat = Chat(FakeProvider(LLMError("x"), KeyboardInterrupt(), Reply(["no"], "refusal")))
+        chat = Chat(FakeProvider(LLMError("x"), KeyboardInterrupt(), Reply(["no"], "refusal")), Toolbox("."))
         for error in (LLMError, KeyboardInterrupt):
             with self.assertRaises(error):
                 chat.ask("q", lambda _: None)
@@ -49,13 +51,21 @@ class ChatTest(unittest.TestCase):
         self.assertEqual(chat.messages, [])
 
     def test_repl_survives_errors_and_stops(self):
-        chat = Chat(FakeProvider(LLMError("broken"), KeyboardInterrupt(), ok()))
+        chat = Chat(FakeProvider(LLMError("broken"), KeyboardInterrupt(), ok()), Toolbox("."))
         out = io.StringIO()
         with mock.patch("builtins.input", side_effect=["", "a", "b", "c", "/exit"]):
             with contextlib.redirect_stdout(out):
                 repl(chat)
         for text in ("[broken]", "[Stopped.", "hi"):
             self.assertIn(text, out.getvalue())
+
+    def test_empty_answer_is_explained(self):
+        chat = Chat(FakeProvider(Reply([], "end_turn"), ok()), Toolbox("."))
+        out = io.StringIO()
+        with mock.patch("builtins.input", side_effect=["a", "b", "/exit"]):
+            with contextlib.redirect_stdout(out):
+                repl(chat)
+        self.assertEqual(out.getvalue().count("gave no answer"), 1)
 
     def test_control_characters_are_dropped(self):
         out = io.StringIO()
@@ -69,10 +79,11 @@ class ClaudeTest(unittest.TestCase):
         client = mock.MagicMock()
         stream = client.beta.messages.stream.return_value.__enter__.return_value
         stream.text_stream = ["he", "llo"]
-        stream.get_final_message.return_value = SimpleNamespace(content=["block"], stop_reason="end_turn")
+        block = SimpleNamespace(type="text")
+        stream.get_final_message.return_value = SimpleNamespace(content=[block], stop_reason="end_turn")
         heard = []
-        reply = Claude(client).reply("sys", [], heard.append)
-        self.assertEqual((reply.content, reply.stop_reason, heard), (["block"], "end_turn", ["he", "llo"]))
+        reply = Claude(client).reply("sys", [], [], heard.append)
+        self.assertEqual((reply.content, reply.stop_reason, heard), ([block], "end_turn", ["he", "llo"]))
         sent = client.beta.messages.stream.call_args.kwargs
         self.assertEqual(sent["model"], "claude-opus-5-6")
         self.assertEqual(sent["fallbacks"], "default")
@@ -84,7 +95,7 @@ class ClaudeTest(unittest.TestCase):
             if client.credentials is not None:
                 self.skipTest("this machine is signed in")
             with self.assertRaisesRegex(LLMError, "ant auth login"):
-                Claude(client).reply("s", [{"role": "user", "content": "x"}], print)
+                Claude(client).reply("s", [{"role": "user", "content": "x"}], [], print)
 
 
 if __name__ == "__main__":

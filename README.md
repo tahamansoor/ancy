@@ -19,4 +19,6 @@ Needs Python 3.12+, Go 1.26+ and make.
 
 Sign in to Claude once with `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`, then run `.venv/bin/ancy`.
 
+Run it from your project folder. It can read and search files there, and what it reads is sent to the model. It cannot change anything yet.
+
 To use Gemini instead, set `GEMINI_API_KEY` and run `.venv/bin/ancy --provider gemini`.

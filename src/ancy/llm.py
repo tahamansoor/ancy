@@ -1,7 +1,7 @@
 """What ancy needs from a model, and the Claude version of it."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 import anthropic
@@ -10,9 +10,27 @@ MODEL = "claude-opus-5-6"
 
 
 @dataclass
+class ToolCall:
+    id: str | None  # Gemini may not give one
+    name: str
+    args: object  # chosen by the model, so not trusted
+
+
+@dataclass
+class ToolResult:
+    id: str | None
+    name: str
+    content: str
+    is_error: bool = False
+
+
+# History is a list of {"role", "content"}. The role is "user" (text), "assistant"
+# (the provider's blocks, or text) or "tool" (a list of ToolResult).
+@dataclass
 class Reply:
     content: list  # the provider's own blocks, to be sent back unchanged
-    stop_reason: str
+    stop_reason: str  # end_turn, tool_use, max_tokens or refusal
+    tool_calls: list[ToolCall] = field(default_factory=list)
 
 
 class LLMError(Exception):
@@ -20,8 +38,21 @@ class LLMError(Exception):
 
 
 class Provider(Protocol):
-    def reply(self, system: str, messages: list, on_text: Callable[[str], None]) -> Reply:
-        """Stream one answer, passing text to on_text as it arrives."""
+    def reply(self, system: str, messages: list, tools: list, on_text: Callable[[str], None]) -> Reply:
+        """Stream one answer, passing text to on_text as it arrives.
+
+        tools is a list of {"name", "description", "parameters"} (JSON schema).
+        """
+
+
+def to_claude(message: dict) -> dict:
+    if message["role"] != "tool":
+        return message
+    results = [
+        {"type": "tool_result", "tool_use_id": r.id, "content": r.content, "is_error": r.is_error}
+        for r in message["content"]
+    ]
+    return {"role": "user", "content": results}
 
 
 class Claude:
@@ -29,13 +60,25 @@ class Claude:
         self._client = client or anthropic.Anthropic()
         self.model = model
 
-    def reply(self, system: str, messages: list, on_text: Callable[[str], None]) -> Reply:
+    def reply(self, system: str, messages: list, tools: list, on_text: Callable[[str], None]) -> Reply:
+        declared = [
+            {
+                "name": t["name"],
+                "description": t["description"],
+                "input_schema": t["parameters"],
+                "eager_input_streaming": True,
+            }
+            for t in tools
+        ]
         try:
             with self._client.beta.messages.stream(
                 model=self.model,
                 max_tokens=64000,
                 system=system,
-                messages=messages,
+                messages=[to_claude(m) for m in messages],
+                tools=declared,
+                # Each step resends the history, so cache it.
+                cache_control={"type": "ephemeral"},
                 output_config={"effort": "medium"},
                 # If Claude declines a request, the API retries it on another model.
                 betas=["server-side-fallback-2026-07-01"],
@@ -44,6 +87,8 @@ class Claude:
                 for text in stream.text_stream:
                     on_text(text)
                 message = stream.get_final_message()
+        except ValueError:  # the model sent tool arguments that are not JSON
+            raise LLMError("Claude sent a tool call that could not be read. Try again.") from None
         except anthropic.AuthenticationError:
             raise LLMError("Claude rejected the credentials. Sign in again.") from None
         except anthropic.RateLimitError:
@@ -62,4 +107,5 @@ class Claude:
             ) from None
         if message.stop_reason is None:  # the stream ended before the answer did
             raise LLMError("The reply was cut off. Try again.")
-        return Reply(list(message.content), message.stop_reason)
+        calls = [ToolCall(b.id, b.name, b.input) for b in message.content if b.type == "tool_use"]
+        return Reply(list(message.content), message.stop_reason, calls)
