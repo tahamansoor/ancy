@@ -14,3 +14,9 @@ Needs Python 3.12+, Go 1.26+ and make.
     .venv/bin/ancy --version
     bin/ancy-tools version
     make test
+
+## Chat
+
+Sign in to Claude once with `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart`, then run `.venv/bin/ancy`.
+
+To use Gemini instead, set `GEMINI_API_KEY` and run `.venv/bin/ancy --provider gemini`.

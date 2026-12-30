@@ -1,0 +1,65 @@
+"""What ancy needs from a model, and the Claude version of it."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Protocol
+
+import anthropic
+
+MODEL = "claude-opus-5-6"
+
+
+@dataclass
+class Reply:
+    content: list  # the provider's own blocks, to be sent back unchanged
+    stop_reason: str
+
+
+class LLMError(Exception):
+    """A request failed. The message is written for the person at the terminal."""
+
+
+class Provider(Protocol):
+    def reply(self, system: str, messages: list, on_text: Callable[[str], None]) -> Reply:
+        """Stream one answer, passing text to on_text as it arrives."""
+
+
+class Claude:
+    def __init__(self, client: anthropic.Anthropic | None = None, model: str = MODEL):
+        self._client = client or anthropic.Anthropic()
+        self.model = model
+
+    def reply(self, system: str, messages: list, on_text: Callable[[str], None]) -> Reply:
+        try:
+            with self._client.beta.messages.stream(
+                model=self.model,
+                max_tokens=64000,
+                system=system,
+                messages=messages,
+                output_config={"effort": "medium"},
+                # If Claude declines a request, the API retries it on another model.
+                betas=["server-side-fallback-2026-07-01"],
+                fallbacks="default",
+            ) as stream:
+                for text in stream.text_stream:
+                    on_text(text)
+                message = stream.get_final_message()
+        except anthropic.AuthenticationError:
+            raise LLMError("Claude rejected the credentials. Sign in again.") from None
+        except anthropic.RateLimitError:
+            raise LLMError("Rate limited. Wait a moment and try again.") from None
+        except anthropic.APIConnectionError:
+            raise LLMError("Could not reach Claude. Check your connection.") from None
+        except anthropic.APIStatusError as e:
+            raise LLMError(f"Claude returned an error ({e.status_code}): {e.message}") from None
+        except anthropic.AnthropicError as e:
+            raise LLMError(str(e)) from None
+        except TypeError as e:
+            if "authentication method" not in str(e):
+                raise
+            raise LLMError(
+                "No Claude credentials found. Run `ant auth login`, or set ANTHROPIC_API_KEY."
+            ) from None
+        if message.stop_reason is None:  # the stream ended before the answer did
+            raise LLMError("The reply was cut off. Try again.")
+        return Reply(list(message.content), message.stop_reason)

@@ -66,8 +66,10 @@ func TestRun(t *testing.T) {
 func TestSecretsAreHidden(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "k")
 	t.Setenv("ANTHROPIC_AUTH_TOKEN", "t")
+	t.Setenv("GEMINI_API_KEY", "g")
+	t.Setenv("GOOGLE_API_KEY", "o")
 	t.Setenv("OTHER", "kept")
-	res, _ := run(t, t.TempDir(), map[string]any{"command": `echo "$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN$OTHER"`})
+	res, _ := run(t, t.TempDir(), map[string]any{"command": `echo "$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN$GEMINI_API_KEY$GOOGLE_API_KEY$OTHER"`})
 	if res.Stdout != "kept\n" {
 		t.Errorf("got %q", res.Stdout)
 	}

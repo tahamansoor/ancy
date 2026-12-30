@@ -30,7 +30,9 @@ const (
 )
 
 // Credentials that ancy itself uses and commands have no need for.
-var hidden = []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}
+var hidden = []string{
+	"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "GEMINI_API_KEY", "GOOGLE_API_KEY",
+}
 
 type result struct {
 	ExitCode  int    `json:"exit_code"` // 128+signal if killed
