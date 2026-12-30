@@ -15,6 +15,9 @@ class Plain:
     def __init__(self):
         self.mid_line = False  # whether the last output left the cursor inside a line
 
+    def banner(self, model: str) -> None:
+        self.line(f"ancy ({model}) - /help for help, /exit to quit.")
+
     def read(self) -> str:
         return input("\n> ")
 

@@ -15,9 +15,9 @@ from prompt_toolkit.key_binding import KeyBindings
 from rich.console import Console
 from rich.live import Live
 from rich.markdown import CodeBlock, Heading, Markdown
-from rich.spinner import Spinner
 from rich.syntax import Syntax
 
+from ancy import __version__, mascot
 from ancy.ui import Plain, clean
 
 COMMANDS = {"/help": "what you can do here", "/exit": "quit"}
@@ -129,6 +129,14 @@ class Fancy(Plain):
             reserve_space_for_menu=3, **prompt_options,
         )
 
+    def banner(self, model: str) -> None:
+        if self.console.width < mascot.WIDTH:
+            return super().banner(model)
+        self.console.print()
+        self.console.print(mascot.portrait())
+        self.console.print()
+        self.line(f"v{__version__} · {model} · /help for help, /exit to quit.", "dim")
+
     def read(self) -> str:
         print()
         return self.session.prompt("> ")
@@ -174,7 +182,7 @@ class Fancy(Plain):
             self.spinner = None
         if on:
             self.spinner = Live(
-                Spinner("dots", "thinking"), console=self.console, transient=True,
+                mascot.Thinking(), console=self.console, transient=True,
                 redirect_stdout=False, redirect_stderr=False,
             )
             self.spinner.start()

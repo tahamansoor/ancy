@@ -9,7 +9,7 @@ from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 from rich.console import Console
 
-from ancy import cli
+from ancy import cli, mascot
 from ancy.fancy import Fancy, split_blocks
 from ancy.tools import Approval
 
@@ -104,6 +104,23 @@ class UiTest(unittest.TestCase):
         self.assertEqual(split_blocks("```py\na\n\nb\n"), ("", "```py\na\n\nb\n"))
         self.assertEqual(split_blocks("````\n```\n\nx\n````\ny"), ("````\n```\n\nx\n````\n", "y"))
         self.assertEqual(split_blocks("- a\n\n  more"), ("", "- a\n\n  more"))
+
+    def test_banner(self):
+        for width, drawn in ((80, True), (mascot.WIDTH, True), (mascot.WIDTH - 1, False)):
+            with create_pipe_input() as pipe, contextlib.redirect_stdout(io.StringIO()) as printed:
+                screen = self.fancy(pipe, width=width)
+                screen.banner("a-model")
+            art = self.out.getvalue()
+            self.assertEqual("(o.o)" in art, drawn, width)
+            if drawn:  # nothing wrapped or cut
+                for row in (*mascot.ANT, *mascot.NAME):
+                    self.assertIn(row.rstrip(), art)
+            self.assertIn("a-model", printed.getvalue())
+
+    def test_thinking_is_one_short_line(self):
+        for frame in mascot.ANTENNAE:
+            self.assertEqual(len(frame), 4)
+        self.assertIn("thinking", mascot.Thinking().__rich__().plain)
 
     def test_input(self):
         for typed, expected in (
