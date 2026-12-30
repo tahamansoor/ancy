@@ -69,15 +69,17 @@ class Gemini:
                             on_text(part.text)
         except errors.APIError as e:
             if e.code == 429:
-                raise LLMError("Gemini rate or quota limit reached. Wait and try again.") from None
-            raise LLMError(f"Gemini returned an error ({e.code}): {e.message}") from None
+                message = "Gemini rate or quota limit reached. Wait and try again."
+                raise LLMError(message, retryable=True) from None
+            message = f"Gemini returned an error ({e.code}): {e.message}"
+            raise LLMError(message, retryable=e.code >= 500) from None
         except Exception as e:  # network failures surface as the HTTP library's own types
-            raise LLMError(f"Could not get an answer from Gemini: {e}") from None
+            raise LLMError(f"Could not get an answer from Gemini: {e}", retryable=True) from None
 
         if blocked:
             return Reply(parts, "refusal")
         if finish is None:  # the stream ended before the answer did
-            raise LLMError("The reply was cut off. Try again.")
+            raise LLMError("The reply was cut off. Try again.", retryable=True)
         if finish == types.FinishReason.STOP:
             calls = [
                 ToolCall(p.function_call.id, p.function_call.name, p.function_call.args or {})

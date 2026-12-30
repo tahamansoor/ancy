@@ -6,6 +6,7 @@ user's approval.
 
 import difflib
 import json
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,8 +38,9 @@ _path = {"type": "string", "description": "Path relative to the project"}
 DEFINITIONS = [
     _tool(
         "read",
-        "Read a text file in the project. Long files are truncated; continue from "
-        "end_line + 1 with start_line.",
+        "Read a text file in the project. Each line is shown as its number, a tab, then "
+        "the text; the number and tab are not part of the file, so never put them in an "
+        "edit. Long files are truncated; continue from end_line + 1 with start_line.",
         ["path"],
         path=_path,
         start_line={"type": "integer", "description": "First line, from 1"},
@@ -125,6 +127,31 @@ def diff(before: str, after: str) -> str:
     return "\n".join(out) or "(no changes)"
 
 
+def numbered(content: str, start: int) -> str:
+    """Prefix each line with its number. Lines end only at \\n, as in the tools."""
+    *lines, last = content.split("\n")
+    lines = [line + "\n" for line in lines] + ([last] if last else [])
+    return "".join(f"{n}\t{line}" for n, line in enumerate(lines, start))
+
+
+def format_result(tool: str, result: dict) -> str:
+    """File and command text is passed as it is: models copy escapes they are shown."""
+    if tool == "read":
+        head = f"[lines {result['start_line']}-{result['end_line']} of {result['total_lines']}"
+        head += ", truncated]" if result["truncated"] else "]"
+        return f"{head}\n{numbered(result['content'], result['start_line'])}"
+    if tool == "shell":
+        head = f"[exit code {result['exit_code']}"
+        head += ", timed out" if result["timed_out"] else ""
+        head += ", output truncated]" if result["truncated"] else "]"
+        parts = [head]
+        for name in ("stdout", "stderr"):
+            if result[name]:
+                parts.append(f"[{name}]\n{result[name]}")
+        return "\n".join(parts)
+    return json.dumps(result, ensure_ascii=False)
+
+
 class Toolbox:
     definitions = DEFINITIONS
 
@@ -156,8 +183,16 @@ class Toolbox:
             else:
                 result = call_tool(call.name, args, self.root)
         except ToolError as e:
-            return ToolResult(call.id, call.name, f"{e.code}: {e.message}", is_error=True)
-        return ToolResult(call.id, call.name, json.dumps(result, ensure_ascii=False))
+            message = f"{e.code}: {e.message}"
+            if e.code == "no_match" and "\\n" in call.args.get("old_text", ""):
+                message += (
+                    ". old_text contains a backslash followed by n. For a line break, send "
+                    "a real newline, not those two characters, unless the file has them."
+                )
+            if e.code == "no_match" and re.match(r"\s*\d+\t", call.args.get("old_text", "")):
+                message += ". Leave out the line number and tab that read shows before each line."
+            return ToolResult(call.id, call.name, message, is_error=True)
+        return ToolResult(call.id, call.name, format_result(call.name, result))
 
     def _describe(self, tool: str, args: dict) -> Approval:
         """Build what the user sees. Calls bound to fail are refused before asking."""

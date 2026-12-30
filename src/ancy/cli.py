@@ -5,8 +5,8 @@ import termios
 
 from ancy import __version__
 from ancy.chat import Chat
-from ancy.gemini import Gemini
 from ancy.llm import Claude, LLMError, Reply, ToolCall
+from ancy.project import ProjectError, open_project
 from ancy.tools import Approval, Toolbox
 
 NOTES = {
@@ -16,7 +16,13 @@ NOTES = {
 }
 
 
-PROVIDERS = {"claude": Claude, "gemini": Gemini}
+def gemini(**options):
+    from ancy.gemini import Gemini  # loaded only when chosen
+
+    return Gemini(**options)
+
+
+PROVIDERS = {"claude": Claude, "gemini": gemini}
 
 
 _mid_line = False  # whether the last thing printed left the cursor inside a line
@@ -85,7 +91,7 @@ def repl(chat: Chat) -> None:
         if not line:
             continue
         try:
-            reply = chat.ask(line, show, show_tool)
+            reply = chat.ask(line, show, show_tool, lambda note: show_line(f"[{note}]"))
             print()
             note = NOTES.get(reply.stop_reason)
             if not note and not answered(reply):
@@ -114,4 +120,8 @@ def main() -> None:
         chat = Chat(PROVIDERS[args.provider](**model), Toolbox(os.getcwd(), approve))
     except Exception as e:  # e.g. no Gemini key, or a broken sign-in profile
         raise SystemExit(f"ancy: cannot set up {args.provider}: {e}") from None
+    try:
+        print(f"Project data: {open_project(os.getcwd())}")
+    except (OSError, ProjectError) as e:  # chatting still works without it
+        print(f"[No project data folder: {e}]")
     repl(chat)

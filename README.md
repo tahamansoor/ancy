@@ -21,4 +21,6 @@ Sign in to Claude once with `ant auth login   # or set ANTHROPIC_API_KEY, ant CL
 
 Run it from your project folder. It can read and search files there, and what it reads is sent to the model. Before it writes, edits or runs a command, it shows you the change and waits for `y`. A command is not sandboxed.
 
+Ancy keeps its own data for each project in `~/.ancy/projects/` (set `ANCY_HOME` to move it), never in your project.
+
 To use Gemini instead, set `GEMINI_API_KEY` and run `.venv/bin/ancy --provider gemini`.

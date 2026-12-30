@@ -35,7 +35,7 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual([m["role"] for m in chat.messages], ["user", "assistant", "tool", "assistant"])
         result = self.provider.sent[1][-1]["content"][0]
         self.assertEqual((result.id, result.is_error), ("id0", False))
-        self.assertIn("plum", json.loads(result.content)["content"])
+        self.assertEqual(result.content, "[lines 1-1 of 1]\n1\tthe secret word is plum\n")
         self.assertNotIn("hash", result.content)
 
     def test_refused_without_approval(self):
@@ -139,7 +139,7 @@ class ApprovalTest(unittest.TestCase):
         self.assertFalse(self.run_tool("write", path="new", content="n").is_error)
         self.assertEqual(self.asked[-1].title, "Create new?")
         out = self.run_tool("shell", command="cat a.txt new", timeout_ms=None)
-        self.assertEqual(json.loads(out.content)["stdout"], "done\nn")
+        self.assertEqual(out.content, "[exit code 0]\n[stdout]\ndone\nn")
         self.assertEqual(self.asked[-1].body, "cat a.txt new")
 
     def test_calls_bound_to_fail_are_not_asked_about(self):
@@ -171,6 +171,21 @@ class ApprovalTest(unittest.TestCase):
             self.assertTrue(result.content.startswith(code), result.content)
         self.assertEqual(self.asked, [])
         self.assertFalse(self.run_tool("edit", path="a.txt", old_text="x\nx\n", new_text="y\n").is_error)
+
+    def test_literal_backslash_n_is_explained(self):
+        self.run_tool("read", path="a.txt")
+        result = self.run_tool("edit", path="a.txt", old_text="one\\ntwo", new_text="x")
+        self.assertIn("real newline", result.content)
+        result = self.run_tool("edit", path="a.txt", old_text="zzz", new_text="x")
+        self.assertNotIn("real newline", result.content)
+
+    def test_read_shows_line_numbers(self):
+        self.file.write_bytes(b"a\r\n\nb\x0cc")
+        result = self.run_tool("read", path="a.txt")
+        self.assertEqual(result.content, "[lines 1-3 of 3]\n1\ta\r\n2\t\n3\tb\x0cc")
+        self.assertTrue(self.run_tool("read", path="a.txt", start_line=3).content.endswith("\n3\tb\x0cc"))
+        result = self.run_tool("edit", path="a.txt", old_text="3\tb", new_text="x")
+        self.assertIn("Leave out the line number", result.content)
 
     def test_partial_diff_is_called_out(self):
         self.run_tool("write", path="big", content="line\n" * 30_000)

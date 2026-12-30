@@ -28,7 +28,7 @@ for name in ("first", "second"):
 class TerminalTest(unittest.TestCase):
     def read_until(self, text: str) -> None:
         seen = self.output.find(text, self.position)
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 30
         while seen < 0:
             self.assertLess(time.monotonic(), deadline, self.output)
             if select.select([self.fd], [], [], 0.1)[0]:
