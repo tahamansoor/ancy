@@ -123,7 +123,9 @@ class Claude:
             if "authentication method" not in str(e):
                 raise
             raise LLMError(
-                "No Claude credentials found. Run `ant auth login`, or set ANTHROPIC_API_KEY."
+                "No Claude credentials found. Run `ant auth login`, or set ANTHROPIC_API_KEY. "
+                "ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart "
+                "To use Gemini instead, start ancy with --provider gemini."
             ) from None
         if message.stop_reason is None:  # the stream ended before the answer did
             raise LLMError("The reply was cut off. Try again.", retryable=True)

@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from ancy import bridge
 from ancy.bridge import ToolError, call_tool
 
 
@@ -39,6 +40,20 @@ class BridgeTest(unittest.TestCase):
         for script in ("exit 3", "echo not-json", "echo '{}'", "exec sleep 5"):
             with self.subTest(script), self.fake_binary(script):
                 self.assert_code("tool_crashed", "read", {}, ".", timeout=0.5)
+
+
+class FindBinaryTest(unittest.TestCase):
+    def test_order(self):
+        with tempfile.TemporaryDirectory() as folder:
+            package = Path(folder, "site", "ancy")
+            packaged = package / "bin" / "ancy-tools"
+            packaged.parent.mkdir(parents=True)
+            packaged.write_text("")
+            with mock.patch.object(bridge, "__file__", str(package / "bridge.py")):
+                with mock.patch.dict(os.environ, {"ANCY_TOOLS": ""}):
+                    self.assertEqual(bridge.find_binary(), str(packaged.resolve()))
+                with mock.patch.dict(os.environ, {"ANCY_TOOLS": "/x/tools"}):
+                    self.assertEqual(bridge.find_binary(), "/x/tools")
 
 
 if __name__ == "__main__":

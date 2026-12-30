@@ -126,6 +126,26 @@ class MemoryTest(unittest.TestCase):
         system = made[0].requests[0][0]
         self.assertIn("- Earlier work.", system)
         self.assertIn("subfolder sub.", system)
+        self.assertNotIn("First time", out.getvalue())  # this project has notes
+
+    def test_first_run_is_welcomed_and_a_missing_key_is_explained(self):
+        env = {"ANCY_HOME": str(self.folder / "data")}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), \
+             mock.patch.dict(cli.PROVIDERS, {"gemini": lambda: Scripted()}), \
+             mock.patch("sys.argv", ["ancy", "--provider", "gemini"]), \
+             mock.patch("builtins.input", side_effect=["/exit"]), contextlib.redirect_stdout(out):
+            cli.main()
+        self.assertIn("First time in this project?", out.getvalue())
+
+        def fail():
+            raise ValueError("No API key was provided.")
+
+        with mock.patch.dict(os.environ, env), mock.patch.dict(cli.PROVIDERS, {"gemini": fail}), \
+             mock.patch("sys.argv", ["ancy", "--provider", "gemini"]), \
+             self.assertRaises(SystemExit) as stopped:
+            cli.main()
+        self.assertIn("Set GEMINI_API_KEY", str(stopped.exception))
 
     def test_appending_keeps_hand_edits_and_skips_repeats(self):
         self.memory.path.write_text("my own words\n== Work Log ==\n2020-01-01\n- old\n")

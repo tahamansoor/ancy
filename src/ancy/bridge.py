@@ -22,9 +22,12 @@ class ToolError(Exception):
 
 
 def find_binary() -> str:
-    """ANCY_TOOLS, else the repo's bin/ (editable install), else PATH."""
+    """ANCY_TOOLS, else the one shipped with ancy, else the repo's bin/, else PATH."""
     if override := os.environ.get("ANCY_TOOLS"):
         return override
+    packaged = Path(__file__).resolve().parent / "bin" / "ancy-tools"
+    if packaged.is_file():
+        return str(packaged)
     local = Path(__file__).resolve().parents[2] / "bin" / "ancy-tools"
     if local.is_file():
         return str(local)

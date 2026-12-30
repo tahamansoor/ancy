@@ -30,6 +30,14 @@ PROVIDERS = {"claude": Claude, "gemini": gemini}
 
 screen = Plain()  # main swaps in the full interface when there is a terminal
 
+WELCOME = """First time in this project? Try asking: what does this project do?
+Ancy reads files here and sends what it reads to the model. It asks before changing or running anything."""
+
+SIGN_IN = {
+    "claude": "Run `ant auth login`, or set ANTHROPIC_API_KEY. ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart",
+    "gemini": "Set GEMINI_API_KEY. Get a key at https://aistudio.google.com/docs/api-key",
+}
+
 HELP = """Ask a question or describe a change. Ancy asks before changing files or running commands.
 Enter sends, Alt+Enter adds a line, Up recalls earlier input.
 Ctrl-C stops a reply. /exit or Ctrl-D quits."""
@@ -166,6 +174,8 @@ def main() -> None:
         folder = open_project(root)
         memory = Memory(folder)
         context = memory.load()
+        if not memory.path.exists():
+            notices.append(WELCOME)
         notices.append(f"Project data: {folder}")
     except (OSError, UnicodeError, ProjectError) as e:  # chatting still works without it
         notices.append(f"[No project memory: {e}]")
@@ -183,7 +193,8 @@ def main() -> None:
         provider = PROVIDERS[args.provider](**model)
         chat = Chat(provider, Toolbox(root, approve), context=context)
     except Exception as e:  # e.g. no Gemini key, or a broken sign-in profile
-        raise SystemExit(f"ancy: cannot set up {args.provider}: {e}") from None
+        hint = SIGN_IN[args.provider]
+        raise SystemExit(f"ancy: cannot set up {args.provider}: {e}\n{hint}") from None
     if sys.stdin.isatty() and sys.stdout.isatty() and os.environ.get("TERM") != "dumb":
         from ancy.fancy import Fancy  # loaded only for a real terminal
 
