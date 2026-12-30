@@ -118,6 +118,8 @@ make test
 make dist    # release files in dist/
 ```
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) before sending a change.
+
 ## License
 
 See [LICENSE](LICENSE).
