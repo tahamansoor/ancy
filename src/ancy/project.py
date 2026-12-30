@@ -41,6 +41,19 @@ def project_dir(root: Path) -> Path:
     return ancy_home() / "projects" / f"{name}-{digest}"
 
 
+def write_atomic(path: Path, text: str) -> None:
+    """Write aside and move into place, so the file is never half written."""
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}-")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(text)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)  # already gone if it was moved
+
+
 def open_project(start: str | Path) -> Path:
     """Return the project's data folder, creating it and meta.json if needed."""
     root = project_root(start)
@@ -61,9 +74,5 @@ def open_project(start: str | Path) -> Path:
         raise ProjectError(f"{folder} belongs to {saved}, not {root}")
 
     data = {"version": 1, "path": str(root), "created": date.today().isoformat()}
-    # Written aside and moved into place, so it is never half written.
-    handle, temporary = tempfile.mkstemp(dir=folder, prefix=".meta-")
-    with os.fdopen(handle, "w", encoding="utf-8") as out:
-        json.dump(data, out, indent=2)
-    os.replace(temporary, meta)
+    write_atomic(meta, json.dumps(data, indent=2))
     return folder

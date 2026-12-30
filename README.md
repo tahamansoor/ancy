@@ -23,4 +23,6 @@ Run it from your project folder. It can read and search files there, and what it
 
 Ancy keeps its own data for each project in `~/.ancy/projects/` (set `ANCY_HOME` to move it), never in your project.
 
+After a turn that used tools, ancy makes one extra model request and adds a short note to `context.txt` there. A new session reads those notes. You can edit or delete the file. Secrets are blanked out on a best-effort basis. The tools work on the whole repository, even when ancy is started in a subfolder.
+
 To use Gemini instead, set `GEMINI_API_KEY` and run `.venv/bin/ancy --provider gemini`.

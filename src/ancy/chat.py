@@ -24,8 +24,12 @@ RETRY_DELAYS = (5, 20, 45)  # seconds, for errors that usually pass
 
 
 class Chat:
-    def __init__(self, provider: Provider, toolbox: Toolbox, sleep=time.sleep):
+    def __init__(self, provider: Provider, toolbox: Toolbox, sleep=time.sleep, context: str = ""):
         self.sleep = sleep
+        # Fixed for the whole session: changing it would break caching.
+        self.system = SYSTEM + (f"\n\n{context}" if context else "")
+        self.activity: list = []  # (call, result) pairs of the latest turn
+        self.answer = ""  # text shown during the latest turn
         self.provider = provider
         self.toolbox = toolbox
         self.messages: list = []
@@ -41,9 +45,15 @@ class Chat:
         # call in history has its result.
         unsaved = [{"role": "user", "content": text}]
         start = len(self.messages)
+        self.activity, self.answer = [], ""
+
+        def hear(piece: str) -> None:
+            self.answer += piece
+            on_text(piece)
+
         try:
             for _ in range(MAX_STEPS):
-                reply = self._request(self.messages + unsaved, on_text, on_retry)
+                reply = self._request(self.messages + unsaved, hear, on_retry)
                 answer = {"role": "assistant", "content": reply.content}
                 if reply.stop_reason == "tool_use" and reply.tool_calls:
                     self._run_tools(unsaved + [answer], reply.tool_calls, on_tool)
@@ -72,7 +82,7 @@ class Chat:
 
         for delay in (*RETRY_DELAYS, None):
             try:
-                return self.provider.reply(SYSTEM, messages, self.toolbox.definitions, hear)
+                return self.provider.reply(self.system, messages, self.toolbox.definitions, hear)
             except LLMError as e:
                 # Asking again after text was shown would print it twice.
                 if delay is None or heard or not e.retryable:
@@ -94,6 +104,7 @@ class Chat:
                 results.append(ToolResult(c.id, c.name, note, is_error=True))
                 self.toolbox.started = False  # later calls never began
             self.messages += step + [{"role": "tool", "content": results}]
+            self.activity += zip(calls, results)
 
     def _close(self) -> None:
         """End an unfinished turn, so that the next question follows an answer."""
