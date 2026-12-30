@@ -1,11 +1,13 @@
 import argparse
 import os
+import sys
+import termios
 
 from ancy import __version__
 from ancy.chat import Chat
 from ancy.gemini import Gemini
 from ancy.llm import Claude, LLMError, Reply, ToolCall
-from ancy.tools import Toolbox
+from ancy.tools import Approval, Toolbox
 
 NOTES = {
     "refusal": "The model declined to answer.",
@@ -17,15 +19,49 @@ NOTES = {
 PROVIDERS = {"claude": Claude, "gemini": Gemini}
 
 
+_mid_line = False  # whether the last thing printed left the cursor inside a line
+
+
 def show(text: str) -> None:
+    global _mid_line
     # Drop control characters so a reply cannot send commands to the terminal.
-    print("".join(c for c in text if c.isprintable() or c in "\n\t"), end="", flush=True)
+    text = "".join(c for c in text if c.isprintable() or c in "\n\t")
+    if text:
+        _mid_line = not text.endswith("\n")
+        print(text, end="", flush=True)
+
+
+def show_line(text: str) -> None:
+    show(("\n" if _mid_line else "") + text + "\n")
 
 
 def show_tool(call: ToolCall) -> None:
     args = call.args if isinstance(call.args, dict) else {}
     details = " ".join(f"{k}={v!r}" for k, v in args.items())
-    show(f"\n  · {call.name} {details}"[:200] + "\n")
+    show_line(f"  · {call.name} {details}"[:200])
+
+
+def visible(text: str) -> str:
+    """Spell out control characters, so nothing in an approval can hide."""
+    return "".join(c if c.isprintable() or c in "\n\t" else repr(c)[1:-1] for c in text)
+
+
+def approve(request: Approval) -> bool:
+    """Ask the user. Only a typed yes allows it; Ctrl-C also stops the reply."""
+    # The margin keeps the text from passing itself off as ancy's own prompt.
+    show_line(visible(request.title).replace("\n", "\\n"))
+    for line in visible(request.body).split("\n"):
+        show_line("  | " + line)
+    if not sys.stdin.isatty():
+        show_line("[Refused: approval needs a terminal.]")
+        return False
+    termios.tcflush(sys.stdin, termios.TCIFLUSH)  # ignore keys typed before the question
+    try:
+        answer = input("Allow? [y/N] ")
+    except EOFError:
+        print()
+        return False
+    return answer.strip().lower() in ("y", "yes")
 
 
 def answered(reply: Reply) -> bool:
@@ -37,7 +73,7 @@ def answered(reply: Reply) -> bool:
 
 
 def repl(chat: Chat) -> None:
-    print(f"ancy ({chat.provider.model}) - it can read and search this folder, not change it. /exit or Ctrl-D quits, Ctrl-C stops a reply.")
+    print(f"ancy ({chat.provider.model}) - it asks before changing files or running commands. /exit or Ctrl-D quits, Ctrl-C stops a reply.")
     while True:
         try:
             line = input("\n> ").strip()
@@ -75,7 +111,7 @@ def main() -> None:
         parser.error(f"unknown provider in ANCY_PROVIDER: {args.provider}")
     try:
         model = {"model": args.model} if args.model else {}
-        chat = Chat(PROVIDERS[args.provider](**model), Toolbox(os.getcwd()))
+        chat = Chat(PROVIDERS[args.provider](**model), Toolbox(os.getcwd(), approve))
     except Exception as e:  # e.g. no Gemini key, or a broken sign-in profile
         raise SystemExit(f"ancy: cannot set up {args.provider}: {e}") from None
     repl(chat)

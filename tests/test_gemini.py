@@ -66,7 +66,7 @@ class GeminiTest(unittest.TestCase):
         reply = provider.reply("s", [{"role": "user", "content": "x"}], DEFINITIONS, lambda _: None)
         self.assertEqual((reply.stop_reason, reply.tool_calls[0].name), ("tool_use", "search"))
         declared = self.requests[0]["tools"][0]["functionDeclarations"]
-        self.assertEqual([d["name"] for d in declared], ["read", "search"])
+        self.assertEqual([d["name"] for d in declared], ["read", "search", "write", "edit", "shell"])
 
         history = [
             {"role": "user", "content": "x"},

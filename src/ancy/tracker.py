@@ -15,6 +15,10 @@ class FileTracker:
         # path -> (hash, whether the whole content is known)
         self._seen: dict[str, tuple[str, bool]] = {}
 
+    def seen(self, path: str) -> tuple[str, bool] | None:
+        """(hash, read in full) of the version last seen, if any."""
+        return self._seen.get(os.path.normpath(self.root / path))
+
     def call(self, tool: str, args: dict) -> dict:
         """Run read, write or edit with arguments chosen by the model."""
         if "expected_hash" in args:

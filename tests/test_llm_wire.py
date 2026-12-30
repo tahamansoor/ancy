@@ -73,7 +73,7 @@ class WireTest(unittest.TestCase):
         ]
         reply = self.ask(events, tools=DEFINITIONS)
         self.assertEqual(reply.tool_calls, [ToolCall("t1", "read", {"path": "a.txt"})])
-        self.assertEqual([t["name"] for t in self.requests[0]["tools"]], ["read", "search"])
+        self.assertEqual([t["name"] for t in self.requests[0]["tools"]], ["read", "search", "write", "edit", "shell"])
 
         self.ask(EVENTS, tools=DEFINITIONS, messages=[
             {"role": "user", "content": "x"},
